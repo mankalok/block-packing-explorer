@@ -1,0 +1,1761 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>盒子裝積木：旋轉積木與空間探索</title>
+  <!-- 載入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 Tone.js 用於互動積木放置與翻轉音效（無外部音訊網址） -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <!-- Google Fonts 繁體中文圓體與等寬數字字體 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&family=JetBrains+Mono:wght@700;800&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      font-family: 'Noto Sans TC', sans-serif;
+      overflow-x: hidden;
+    }
+    @media (min-width: 1024px) {
+      html, body {
+        overflow: hidden;
+      }
+    }
+    .font-mono-num {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 7px;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 3px solid #0d9488;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.22);
+      cursor: pointer;
+    }
+    #packing-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    #single-block-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: grab;
+    }
+    #single-block-canvas:active {
+      cursor: grabbing;
+    }
+    /* 全螢幕跟手拖曳 3D 積木覆蓋層（支援 iPad 觸控與滑鼠 Drag & Drop） */
+    #drag-ghost-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 9999;
+    }
+    @keyframes popToast {
+      0% { transform: translateY(8px) scale(0.95); opacity: 0; }
+      100% { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    .toast-anim {
+      animation: popToast 0.22s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen lg:h-screen w-full flex flex-col bg-gradient-to-br from-slate-50 via-amber-50/40 to-teal-50 text-slate-800">
+
+  <!-- 跟手拖曳 3D 積木全螢幕透明畫布 -->
+  <canvas id="drag-ghost-canvas"></canvas>
+
+  <!-- ==================== 1. 頂部標題與課本題目切換列 ==================== -->
+  <header class="w-full px-3 sm:px-5 py-2 bg-white/95 backdrop-blur-md border-b-2 border-teal-200 shadow-sm shrink-0 flex flex-wrap items-center justify-between gap-2 z-20">
+    <!-- 左側標題 -->
+    <div class="flex items-center gap-2 shrink-0">
+      <span class="px-2.5 py-1 rounded-lg bg-teal-600 text-white text-xs font-black tracking-wide shadow-sm">小學數學</span>
+      <h1 class="text-base sm:text-lg xl:text-xl font-black text-slate-800 tracking-tight whitespace-nowrap">
+        盒子裝積木：旋轉積木與空間探索
+      </h1>
+    </div>
+
+    <!-- 中間：題目預設切換 -->
+    <div class="flex flex-wrap items-center gap-1.5">
+      <button onclick="selectPreset('p3')" id="btn-preset-p3" class="preset-btn px-2.5 sm:px-3 py-1.5 rounded-xl border-2 border-slate-200 bg-white hover:bg-teal-50 text-slate-800 font-black text-xs sm:text-sm whitespace-nowrap transition">
+        📗 課本第3題（24×24×24 盒裝 6×3×4 積木）
+      </button>
+      <button onclick="selectPreset('p4')" id="btn-preset-p4" class="preset-btn px-2.5 sm:px-3 py-1.5 rounded-xl border-2 border-teal-600 bg-teal-100 text-teal-950 font-black text-xs sm:text-sm whitespace-nowrap transition shadow-sm">
+        📘 課本第4題（28×18×10 盒裝 5×6×7 積木）
+      </button>
+      <button onclick="selectPreset('mix')" id="btn-preset-mix" class="preset-btn px-2.5 sm:px-3 py-1.5 rounded-xl border-2 border-slate-200 bg-white hover:bg-teal-50 text-slate-800 font-black text-xs sm:text-sm whitespace-nowrap transition">
+        🧩 挑戰題（11×6×6 盒裝 3×6×2，打橫+打直填滿！）
+      </button>
+      <button onclick="selectPreset('custom')" id="btn-preset-custom" class="preset-btn px-2.5 sm:px-3 py-1.5 rounded-xl border-2 border-slate-200 bg-white hover:bg-amber-50 text-slate-800 font-black text-xs sm:text-sm whitespace-nowrap transition">
+        🛠️ 自訂尺寸
+      </button>
+    </div>
+
+    <!-- 右側工具按鈕 -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btn-mask" onclick="toggleMask()" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-black bg-amber-400 hover:bg-amber-500 text-slate-900 border border-amber-500 shadow-sm transition active:scale-95">
+        🙈 遮蓋答案
+      </button>
+      <button onclick="toggleSound()" class="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-sm" title="開關音效">
+        <span id="sound-icon">🔊</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== 2. 主體雙欄互動白板（左 55% 主盒子舞台 + 右 45% 單粒積木旋轉台與算式） ==================== -->
+  <main class="flex-1 w-full max-w-[1680px] mx-auto p-2.5 sm:p-3 flex flex-col lg:flex-row gap-3 min-h-0">
+
+    <!-- 【左側 55%：主盒子 3D 裝填大舞台】 -->
+    <section class="w-full lg:w-[55%] bg-white/95 rounded-2xl border-2 border-teal-300 shadow-md p-2.5 sm:p-3 flex flex-col justify-between min-h-[420px] lg:min-h-0 relative">
+      
+      <!-- 頂部控制列：剩餘空隙開關 + 透明度拉桿 -->
+      <div class="flex flex-wrap items-center justify-between gap-2 shrink-0 z-10">
+        <div class="flex items-center gap-2">
+          <!-- 乾淨「顯示剩餘空隙」切換按鈕 -->
+          <button id="btn-toggle-gaps" onclick="toggleShowGaps()" class="px-3 py-1.5 rounded-xl border-2 border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition active:scale-95">
+            <span id="gap-eye-icon">👁️</span>
+            <span id="gap-btn-text">顯示剩餘空隙：關</span>
+          </button>
+
+          <!-- 空間利用結果精簡徽章 -->
+          <span id="fit-status-pill" class="px-2.5 py-1 rounded-xl bg-rose-100 text-rose-800 border border-rose-300 font-black text-xs hidden sm:inline-block">
+            不能盡用空間
+          </span>
+        </div>
+
+        <!-- 外盒與上層透視拉桿 -->
+        <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1">
+          <span class="text-xs font-black text-slate-700 whitespace-nowrap">🔍 透視上層</span>
+          <input id="alpha-slider" type="range" min="30" max="100" value="90" oninput="onAlphaChange(this.value)" class="w-20 sm:w-24 bg-teal-200">
+          <span id="alpha-val" class="font-mono-num text-xs font-black text-teal-800 w-8 text-right">90%</span>
+        </div>
+      </div>
+
+      <!-- 中央 HTML5 Canvas 3D 等軸盒子舞台 -->
+      <div id="main-canvas-wrap" class="flex-1 w-full relative min-h-[290px] sm:min-h-[340px] lg:min-h-0 my-1">
+        <canvas id="packing-canvas"></canvas>
+
+        <!-- 左上角懸浮計數器 -->
+        <div class="absolute top-1.5 left-1.5 bg-white/95 border-2 border-teal-200 rounded-xl px-3 py-1.5 shadow-sm pointer-events-none">
+          <div class="text-[11px] font-bold text-slate-500">盒內已放積木</div>
+          <div class="font-mono-num text-lg sm:text-xl font-black text-teal-700 leading-tight">
+            <span id="hud-count">0</span> <span class="text-xs font-bold text-slate-500">/ 最多 <span id="hud-max" class="ans-mask">15</span> 塊</span>
+          </div>
+        </div>
+
+        <!-- 步驟二提示標籤（右上角） -->
+        <div class="absolute top-1.5 right-1.5 bg-indigo-600/95 text-white rounded-xl px-2.5 py-1 text-[11px] font-black shadow-sm pointer-events-none">
+          步驟二：拖放積木到此盒內
+        </div>
+      </div>
+
+      <!-- 底部逐步放積木按鈕列 -->
+      <div class="bg-teal-50/90 rounded-2xl border-2 border-teal-200 p-2 flex flex-wrap items-center justify-between gap-1.5 shrink-0">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button onclick="addBlocks('one')" class="px-3 py-2 rounded-xl bg-white hover:bg-teal-100 active:scale-95 text-teal-900 border-2 border-teal-400 font-black text-xs sm:text-sm shadow-sm transition">
+            + 放 1 塊
+          </button>
+          <button onclick="addBlocks('row')" class="px-3 py-2 rounded-xl bg-white hover:bg-sky-100 active:scale-95 text-sky-900 border-2 border-sky-400 font-black text-xs sm:text-sm shadow-sm transition">
+            ➡️ 放 1 行
+          </button>
+          <button onclick="addBlocks('layer')" class="px-3 py-2 rounded-xl bg-white hover:bg-purple-100 active:scale-95 text-purple-900 border-2 border-purple-400 font-black text-xs sm:text-sm shadow-sm transition">
+            📐 鋪 1 層
+          </button>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <button onclick="stepBack()" class="px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 active:scale-95 text-rose-800 border-2 border-rose-300 font-black text-xs sm:text-sm transition">
+            ↩️ 退回
+          </button>
+          <button onclick="clearBox()" class="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-800 border-2 border-slate-300 font-black text-xs sm:text-sm transition">
+            🔄 清空
+          </button>
+          <button onclick="fillAll()" class="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-black text-xs sm:text-sm shadow-md transition">
+            📦 全部填滿
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 【右側 45%：單粒積木旋轉示範台 + 精簡算式面板】 -->
+    <section class="w-full lg:w-[45%] bg-white/95 rounded-2xl border-2 border-indigo-200 shadow-md p-2.5 sm:p-3 flex flex-col justify-between gap-2 min-h-0">
+
+      <!-- 自訂尺寸輸入抽屜（僅在選擇「自訂尺寸」時顯示） -->
+      <div id="custom-drawer" class="hidden bg-amber-50 rounded-xl border-2 border-amber-300 p-2 shrink-0">
+        <div class="grid grid-cols-2 gap-2 text-xs font-black">
+          <div class="bg-white rounded-lg p-1.5 border border-amber-200">
+            <div class="text-amber-900 mb-1">📦 盒子（長 × 闊 × 高 cm）</div>
+            <div class="flex items-center gap-1">
+              <input id="cust-box-l" type="number" min="4" max="60" value="30" onchange="applyCustomSizes()" class="w-full text-center font-mono-num border border-slate-300 rounded py-0.5">
+              <span>×</span>
+              <input id="cust-box-w" type="number" min="4" max="60" value="20" onchange="applyCustomSizes()" class="w-full text-center font-mono-num border border-slate-300 rounded py-0.5">
+              <span>×</span>
+              <input id="cust-box-h" type="number" min="4" max="60" value="12" onchange="applyCustomSizes()" class="w-full text-center font-mono-num border border-slate-300 rounded py-0.5">
+            </div>
+          </div>
+          <div class="bg-white rounded-lg p-1.5 border border-amber-200">
+            <div class="text-indigo-900 mb-1">🧱 積木（長 × 闊 × 高 cm）</div>
+            <div class="flex items-center gap-1">
+              <input id="cust-blk-l" type="number" min="2" max="30" value="6" onchange="applyCustomSizes()" class="w-full text-center font-mono-num border border-slate-300 rounded py-0.5">
+              <span>×</span>
+              <input id="cust-blk-w" type="number" min="2" max="30" value="5" onchange="applyCustomSizes()" class="w-full text-center font-mono-num border border-slate-300 rounded py-0.5">
+              <span>×</span>
+              <input id="cust-blk-h" type="number" min="2" max="30" value="4" onchange="applyCustomSizes()" class="w-full text-center font-mono-num border border-slate-300 rounded py-0.5">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ★ 核心模組 1：專屬大型「單粒積木旋轉示範台（步驟一：先定方向 ➔ 步驟二：按住拖進盒子）」 ★ -->
+      <div class="bg-gradient-to-br from-indigo-50/90 via-sky-50/80 to-amber-50/60 rounded-2xl border-2 border-indigo-300 p-2.5 flex flex-col gap-2 shrink-0 shadow-sm relative">
+        <div class="flex flex-wrap items-center justify-between gap-1">
+          <div class="flex items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded-md bg-indigo-600 text-white text-xs font-black">步驟一：積木旋轉工作台</span>
+            <span class="text-[11px] font-bold text-slate-600">（先選方向，再按住積木拖進大盒子）</span>
+          </div>
+          <!-- 顏色圖例 -->
+          <div id="face-color-legend" class="flex items-center gap-1 text-[11px] font-black">
+            <span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 border border-blue-300">藍面：5cm</span>
+            <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">綠面：6cm</span>
+            <span class="px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 border border-orange-300">橙面：7cm</span>
+          </div>
+        </div>
+
+        <!-- 切換方向確認提示條（當盒內已有積木時點擊旋轉按鈕顯示） -->
+        <div id="rotate-lock-banner" class="hidden rounded-xl bg-amber-100 border-2 border-amber-400 px-2.5 py-1.5 flex items-center justify-between gap-2 toast-anim">
+          <span class="text-xs font-black text-amber-950">⚠️ 切換方向需先清空盒子，確保同方向整齊排列！</span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="confirmClearAndRotate()" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-black shadow-sm">
+              清空並旋轉
+            </button>
+            <button onclick="dismissRotateBanner()" class="px-2 py-1 rounded-lg bg-white text-slate-700 border border-slate-300 text-xs font-bold">
+              取消
+            </button>
+          </div>
+        </div>
+
+        <!-- 示範台主體：左側大 3D 積木畫布 + 右側三個直觀物理翻轉按鈕 -->
+        <div class="flex flex-col sm:flex-row items-stretch gap-2">
+          <!-- 3D 單粒積木互動畫布（支援按住拖曳進上方大盒子！） -->
+          <div id="single-canvas-wrap" class="w-full sm:w-[54%] h-[155px] sm:h-[168px] bg-white rounded-xl border-2 border-indigo-300 hover:border-teal-500 shadow-inner relative overflow-hidden transition">
+            <canvas id="single-block-canvas"></canvas>
+            <div class="absolute top-1.5 left-2 px-2 py-0.5 rounded-full bg-teal-600 text-white text-[10px] font-black shadow-sm pointer-events-none">
+              ✋ 按住積木拖進大盒子
+            </div>
+            <div class="absolute bottom-1 left-2 text-[10px] font-bold text-slate-400 pointer-events-none">
+              在空白處拖動可轉動觀察各面
+            </div>
+          </div>
+
+          <!-- 右側物理翻轉操作按鈕 -->
+          <div class="w-full sm:w-[46%] flex flex-col justify-between gap-1.5">
+            <button onclick="requestRotateAction('horizontal')" class="flex-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-blue-50 active:scale-95 border-2 border-blue-300 text-left flex items-center gap-2 shadow-sm transition">
+              <span class="text-lg leading-none">🔄</span>
+              <div>
+                <div class="text-xs sm:text-sm font-black text-blue-950">水平轉 90°</div>
+                <div class="text-[10px] font-bold text-slate-500">長與闊對調（在桌上平轉）</div>
+              </div>
+            </button>
+
+            <button onclick="requestRotateAction('forward')" class="flex-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-orange-50 active:scale-95 border-2 border-orange-300 text-left flex items-center gap-2 shadow-sm transition">
+              <span class="text-lg leading-none">⤵️</span>
+              <div>
+                <div class="text-xs sm:text-sm font-black text-orange-950">向前翻倒 / 躺平</div>
+                <div class="text-[10px] font-bold text-slate-500">長與高對調（把高邊放平）</div>
+              </div>
+            </button>
+
+            <button onclick="requestRotateAction('sideways')" class="flex-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-emerald-50 active:scale-95 border-2 border-emerald-300 text-left flex items-center gap-2 shadow-sm transition">
+              <span class="text-lg leading-none">⤴️</span>
+              <div>
+                <div class="text-xs sm:text-sm font-black text-emerald-950">向側翻轉</div>
+                <div class="text-[10px] font-bold text-slate-500">闊與高對調（向左右翻側）</div>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- 課本第4題專屬快捷擺法按鈕（僅在課本第4題時顯示） -->
+        <div id="p4-quick-methods" class="grid grid-cols-2 gap-2">
+          <button id="btn-method-1" onclick="requestSpecificOrientation(5, 6, 7)" class="px-2.5 py-1.5 rounded-xl border-2 border-indigo-600 bg-indigo-600 text-white font-black text-xs text-center shadow-sm transition">
+            擺法一（企直：5×6×7 → 15塊，剩空隙）
+          </button>
+          <button id="btn-method-2" onclick="requestSpecificOrientation(7, 6, 5)" class="px-2.5 py-1.5 rounded-xl border-2 border-emerald-400 bg-white hover:bg-emerald-50 text-emerald-950 font-black text-xs text-center transition">
+            擺法二（訓低：7×6×5 → 24塊，盡用空間！）
+          </button>
+        </div>
+
+        <!-- 即時擺法方向讀數條 -->
+        <div class="bg-white rounded-xl border border-indigo-200 px-3 py-1.5 text-center text-xs sm:text-sm font-black text-slate-800">
+          目前擺法：沿盒長 <span id="lbl-cur-bl" class="font-mono-num text-blue-700 underline decoration-2">5 cm</span>、
+          沿盒闊 <span id="lbl-cur-bw" class="font-mono-num text-emerald-700 underline decoration-2">6 cm</span>、
+          沿盒高 <span id="lbl-cur-bh" class="font-mono-num text-orange-600 underline decoration-2">7 cm</span>
+        </div>
+      </div>
+
+      <!-- ★ 核心模組 2：右側精簡課本算式區（無冗長文字） ★ -->
+      <div class="flex-1 bg-slate-50/90 rounded-2xl border-2 border-slate-200 p-2.5 flex flex-col justify-between gap-1.5 min-h-0">
+        <div class="flex items-center justify-between shrink-0">
+          <span class="text-xs sm:text-sm font-black text-slate-800">📝 課本計算步驟（取整數商）</span>
+          <span id="box-dim-tag" class="font-mono-num text-xs font-extrabold text-teal-800 bg-teal-100 px-2 py-0.5 rounded">
+            盒子：28 × 18 × 10 cm
+          </span>
+        </div>
+
+        <div class="flex-1 flex flex-col justify-center gap-1.5">
+          <!-- 沿盒長：每行有積木 -->
+          <div class="rounded-xl bg-white border border-slate-200 px-3 py-1.5 flex items-center justify-between gap-2 shadow-sm">
+            <span class="text-xs sm:text-sm font-black text-slate-700">每行有積木（沿盒長）：</span>
+            <div class="flex items-center gap-1.5 font-mono-num text-sm sm:text-base font-black">
+              <span id="calc-eq-l" class="text-slate-700">28 ÷ 5 =</span>
+              <span id="calc-ans-l" class="ans-mask text-blue-700 text-base sm:text-lg">5 塊</span>
+              <span id="calc-rem-l" class="ans-mask px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[11px]">餘 3 cm</span>
+            </div>
+          </div>
+
+          <!-- 沿盒闊：每層有幾行 -->
+          <div class="rounded-xl bg-white border border-slate-200 px-3 py-1.5 flex items-center justify-between gap-2 shadow-sm">
+            <span class="text-xs sm:text-sm font-black text-slate-700">每層有多少行（沿盒闊）：</span>
+            <div class="flex items-center gap-1.5 font-mono-num text-sm sm:text-base font-black">
+              <span id="calc-eq-w" class="text-slate-700">18 ÷ 6 =</span>
+              <span id="calc-ans-w" class="ans-mask text-emerald-700 text-base sm:text-lg">3 行</span>
+              <span id="calc-rem-w" class="ans-mask hidden px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[11px]"></span>
+            </div>
+          </div>
+
+          <!-- 沿盒高：有多少層 -->
+          <div class="rounded-xl bg-white border border-slate-200 px-3 py-1.5 flex items-center justify-between gap-2 shadow-sm">
+            <span class="text-xs sm:text-sm font-black text-slate-700">有多少層（沿盒高）：</span>
+            <div class="flex items-center gap-1.5 font-mono-num text-sm sm:text-base font-black">
+              <span id="calc-eq-h" class="text-slate-700">10 ÷ 7 =</span>
+              <span id="calc-ans-h" class="ans-mask text-orange-600 text-base sm:text-lg">1 層</span>
+              <span id="calc-rem-h" class="ans-mask px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[11px]">餘 3 cm</span>
+            </div>
+          </div>
+
+          <!-- 總數算式 -->
+          <div class="rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 text-white px-3.5 py-2 flex items-center justify-between gap-2 shadow-md">
+            <span class="text-xs sm:text-sm font-black">盒子內最多可放：</span>
+            <div class="font-mono-num text-base sm:text-xl font-extrabold">
+              <span id="calc-eq-total" class="ans-mask">5 × 3 × 1 = </span>
+              <span id="calc-ans-total" class="ans-mask text-amber-200">15 塊</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <script>
+    // ==================== 1. 應用程式狀態與色碼定義 ====================
+    // 三組對面固定色碼，無論積木如何翻轉，學生都能追蹤該尺寸去到哪個方向！
+    // dimId: 'A' (原始長-藍色), 'B' (原始闊-綠色), 'C' (原始高-橙色)
+    const FACE_STYLES = {
+      A: {
+        name: '藍',
+        main: '#3b82f6',
+        dark: '#1d4ed8',
+        light: '#93c5fd',
+        badgeBg: 'bg-blue-100 text-blue-800 border-blue-300'
+      },
+      B: {
+        name: '綠',
+        main: '#10b981',
+        dark: '#047857',
+        light: '#6ee7b7',
+        badgeBg: 'bg-emerald-100 text-emerald-800 border-emerald-300'
+      },
+      C: {
+        name: '橙',
+        main: '#f97316',
+        dark: '#c2410c',
+        light: '#fdba74',
+        badgeBg: 'bg-orange-100 text-orange-800 border-orange-300'
+      }
+    };
+
+    let state = {
+      presetKey: 'p4',
+      box: { l: 28, w: 18, h: 10 },
+      // 積木當前三個軸向的尺寸與所屬顏色標記：
+      // xAxis = 沿盒長 (Front/Back face), yAxis = 沿盒闊 (Side face), zAxis = 沿盒高 (Top/Bottom face)
+      curBlock: {
+        x: { val: 5, id: 'A' },
+        y: { val: 6, id: 'B' },
+        z: { val: 7, id: 'C' }
+      },
+      // 每塊已放入積木獨立儲存座標 (x, y, z) 與尺寸方向 (dx, dy, dz, idX, idY, idZ)，支援混合方向填補空隙！
+      placedBlocks: [],
+      dropProgress: [],
+      bounceProgress: [],
+      showGaps: false,
+      alphaPct: 90
+    };
+
+    // 拖放（Drag & Drop）互動狀態
+    let dragState = {
+      active: false,
+      pointerId: null,
+      clientX: 0,
+      clientY: 0,
+      isOverBox: false,
+      targetSlot: null // 吸附的下一個合法 3D 空間空位 { x, y, z, dx, dy, dz, idX, idY, idZ }
+    };
+
+    // 單粒積木 3D 旋轉動畫與自由拖動視角狀態
+    let singleBlockAnim = {
+      rotX: 0,      // 臨時動畫翻轉角 (rad)
+      rotY: 0,
+      rotZ: 0,
+      targetRotX: 0,
+      targetRotY: 0,
+      targetRotZ: 0,
+      onComplete: null,
+      // 滑鼠/手指自由拖動視角微調角
+      userYaw: -0.58,
+      userPitch: 0.42
+    };
+
+    let isMasked = false;
+    let soundOn = true;
+
+    // ==================== 2. 音效合成器 (Tone.js) ====================
+    function playSound(freq = 520, type = 'triangle', dur = '32n') {
+      if (!soundOn) return;
+      try {
+        if (Tone.context.state !== 'running') Tone.start();
+        const synth = new Tone.Synth({
+          oscillator: { type },
+          envelope: { attack: 0.005, decay: 0.07, sustain: 0, release: 0.04 }
+        }).toDestination();
+        synth.volume.value = -13;
+        synth.triggerAttackRelease(freq, dur);
+      } catch (e) {}
+    }
+
+    function toggleSound() {
+      soundOn = !soundOn;
+      document.getElementById('sound-icon').textContent = soundOn ? '🔊' : '🔇';
+    }
+
+    // ==================== 3. 題目預設與積木物理旋轉邏輯 ====================
+    function selectPreset(key) {
+      state.presetKey = key;
+      document.querySelectorAll('.preset-btn').forEach(btn => {
+        btn.className = 'preset-btn px-2.5 sm:px-3 py-1.5 rounded-xl border-2 border-slate-200 bg-white hover:bg-teal-50 text-slate-800 font-black text-xs sm:text-sm whitespace-nowrap transition';
+      });
+      document.getElementById(`btn-preset-${key}`).className =
+        'preset-btn px-2.5 sm:px-3 py-1.5 rounded-xl border-2 border-teal-600 bg-teal-100 text-teal-950 font-black text-xs sm:text-sm whitespace-nowrap transition shadow-sm';
+
+      const customDrawer = document.getElementById('custom-drawer');
+      const p4Methods = document.getElementById('p4-quick-methods');
+
+      if (key === 'custom') {
+        customDrawer.classList.remove('hidden');
+        p4Methods.classList.add('hidden');
+        applyCustomSizes();
+        return;
+      }
+
+      customDrawer.classList.add('hidden');
+      if (key === 'mix') {
+        p4Methods.classList.add('hidden');
+        state.box = { l: 11, w: 6, h: 6 };
+        state.curBlock = {
+          x: { val: 3, id: 'A' },
+          y: { val: 6, id: 'B' },
+          z: { val: 2, id: 'C' }
+        };
+      } else if (key === 'p4') {
+        p4Methods.classList.remove('hidden');
+        state.box = { l: 28, w: 18, h: 10 };
+        state.curBlock = {
+          x: { val: 5, id: 'A' },
+          y: { val: 6, id: 'B' },
+          z: { val: 7, id: 'C' }
+        };
+      } else if (key === 'p3') {
+        p4Methods.classList.add('hidden');
+        state.box = { l: 24, w: 24, h: 24 };
+        state.curBlock = {
+          x: { val: 6, id: 'A' },
+          y: { val: 3, id: 'B' },
+          z: { val: 4, id: 'C' }
+        };
+      }
+
+      state.showGaps = false;
+      updateGapButtonUI();
+      state.placedBlocks = [];
+      state.dropProgress = [];
+      state.bounceProgress = [];
+      playSound(580);
+      syncUI();
+    }
+
+    function applyCustomSizes() {
+      const bl = Math.max(4, Math.min(60, parseInt(document.getElementById('cust-box-l').value, 10) || 30));
+      const bw = Math.max(4, Math.min(60, parseInt(document.getElementById('cust-box-w').value, 10) || 20));
+      const bh = Math.max(4, Math.min(60, parseInt(document.getElementById('cust-box-h').value, 10) || 12));
+
+      const kl = Math.max(2, Math.min(30, parseInt(document.getElementById('cust-blk-l').value, 10) || 6));
+      const kw = Math.max(2, Math.min(30, parseInt(document.getElementById('cust-blk-w').value, 10) || 5));
+      const kh = Math.max(2, Math.min(30, parseInt(document.getElementById('cust-blk-h').value, 10) || 4));
+
+      state.box = { l: bl, w: bw, h: bh };
+      state.curBlock = {
+        x: { val: kl, id: 'A' },
+        y: { val: kw, id: 'B' },
+        z: { val: kh, id: 'C' }
+      };
+
+      state.placedBlocks = [];
+      state.dropProgress = [];
+      state.bounceProgress = [];
+      syncUI();
+    }
+
+    // 允許隨時旋轉積木方向，已放入盒內的積木會保留原狀，方便學生繼續把轉向後的積木塞進剩餘空隙！
+    function requestRotateAction(axisType) {
+      if (singleBlockAnim.onComplete) return;
+      rotateAction(axisType);
+    }
+
+    function requestSpecificOrientation(tx, ty, tz) {
+      if (state.curBlock.x.val === tx && state.curBlock.y.val === ty && state.curBlock.z.val === tz) {
+        return;
+      }
+      setSpecificOrientation(tx, ty, tz);
+    }
+    // ==================== 4. 主盒子 3D 空間碰撞與合法空位搜尋引擎（支援混合方向填補空隙） ====================
+    function calcPackingCounts() {
+      const { box, curBlock } = state;
+      const nx = Math.floor(box.l / curBlock.x.val);
+      const ny = Math.floor(box.w / curBlock.y.val);
+      const nz = Math.floor(box.h / curBlock.z.val);
+      const remL = box.l - nx * curBlock.x.val;
+      const remW = box.w - ny * curBlock.y.val;
+      const remH = box.h - nz * curBlock.z.val;
+      return {
+        nx, ny, nz,
+        total: nx * ny * nz,
+        remL, remW, remH,
+        isExact: remL === 0 && remW === 0 && remH === 0 && nx > 0 && ny > 0 && nz > 0
+      };
+    }
+
+    // 檢查候選長方體 [x, x+dx] × [y, y+dy] × [z, z+dz] 是否在盒子內且與現有積木零重疊
+    function canPlaceCandidate(cand, blocks, box) {
+      const eps = 1e-6;
+      if (cand.x < -eps || cand.y < -eps || cand.z < -eps) return false;
+      if (cand.x + cand.dx > box.l + eps) return false;
+      if (cand.y + cand.dy > box.w + eps) return false;
+      if (cand.z + cand.dz > box.h + eps) return false;
+
+      for (const b of blocks) {
+        const overlapX = cand.x < b.x + b.dx - eps && cand.x + cand.dx > b.x + eps;
+        const overlapY = cand.y < b.y + b.dy - eps && cand.y + cand.dy > b.y + eps;
+        const overlapZ = cand.z < b.z + b.dz - eps && cand.z + cand.dz > b.z + eps;
+        if (overlapX && overlapY && overlapZ) return false;
+      }
+      return true;
+    }
+
+    // 自動搜尋下一個合法擺放位置（優先沿盒長排滿一行 ➔ 沿盒闊排滿一層 ➔ 往上疊下一層，包括剩餘邊角空隙！）
+    function findNextPlacementSlot(blocks = state.placedBlocks) {
+      const { box, curBlock } = state;
+      const dx = curBlock.x.val;
+      const dy = curBlock.y.val;
+      const dz = curBlock.z.val;
+
+      if (dx > box.l || dy > box.w || dz > box.h) return null;
+
+      // 收集所有已放積木的邊界座標作為精準對齊格線（確保轉向後的積木能緊貼剩餘空隙邊緣）
+      const xs = Array.from(new Set([0, ...blocks.map(b => b.x), ...blocks.map(b => b.x + b.dx)]))
+        .filter(v => v + dx <= box.l + 1e-6)
+        .sort((a, b) => a - b);
+      const ys = Array.from(new Set([0, ...blocks.map(b => b.y), ...blocks.map(b => b.y + b.dy)]))
+        .filter(v => v + dy <= box.w + 1e-6)
+        .sort((a, b) => a - b);
+      const zs = Array.from(new Set([0, ...blocks.map(b => b.z), ...blocks.map(b => b.z + b.dz)]))
+        .filter(v => v + dz <= box.h + 1e-6)
+        .sort((a, b) => a - b);
+
+      // 依序搜尋：底層優先 (z) ➔ 由後至前/由左至右 (y, x)
+      for (const z of zs) {
+        for (const y of ys) {
+          for (const x of xs) {
+            const cand = {
+              x, y, z,
+              dx, dy, dz,
+              idX: curBlock.x.id,
+              idY: curBlock.y.id,
+              idZ: curBlock.z.id
+            };
+            if (canPlaceCandidate(cand, blocks, box)) {
+              // 物理支撐檢查：在底面 (z === 0) 或下方有足夠支撐面
+              if (z === 0) return cand;
+              let supportArea = 0;
+              for (const b of blocks) {
+                if (Math.abs((b.z + b.dz) - z) < 1e-6) {
+                  const ox = Math.max(0, Math.min(cand.x + cand.dx, b.x + b.dx) - Math.max(cand.x, b.x));
+                  const oy = Math.max(0, Math.min(cand.y + cand.dy, b.y + b.dy) - Math.max(cand.y, b.y));
+                  supportArea += ox * oy;
+                }
+              }
+              if (supportArea >= (dx * dy) * 0.45) {
+                return cand;
+              }
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    function addBlocks(mode) {
+      const counts = calcPackingCounts();
+      let limit = 1;
+      if (mode === 'row') limit = Math.max(1, counts.nx);
+      if (mode === 'layer') limit = Math.max(1, counts.nx * counts.ny);
+
+      let added = 0;
+      const startZ = state.placedBlocks.length > 0
+        ? state.placedBlocks[state.placedBlocks.length - 1].z
+        : 0;
+
+      for (let i = 0; i < limit; i++) {
+        const slot = findNextPlacementSlot(state.placedBlocks);
+        if (!slot) break;
+        if (mode === 'row' && added > 0 && Math.abs(slot.y - state.placedBlocks[state.placedBlocks.length - 1].y) > 1e-6) {
+          break;
+        }
+        if (mode === 'layer' && added > 0 && Math.abs(slot.z - startZ) > 1e-6) {
+          break;
+        }
+        const idx = state.placedBlocks.length;
+        state.placedBlocks.push(slot);
+        state.dropProgress[idx] = 0;
+        state.bounceProgress[idx] = 0;
+        added++;
+      }
+
+      if (added > 0) {
+        playSound(520 + Math.min(300, state.placedBlocks.length * 12));
+        syncUI();
+      } else {
+        playSound(240, 'sine', '16n');
+      }
+    }
+
+    function stepBack() {
+      if (state.placedBlocks.length <= 0) return;
+      state.placedBlocks.pop();
+      state.dropProgress.length = state.placedBlocks.length;
+      state.bounceProgress.length = state.placedBlocks.length;
+      playSound(360);
+      syncUI();
+    }
+
+    function clearBox() {
+      state.placedBlocks = [];
+      state.dropProgress = [];
+      state.bounceProgress = [];
+      playSound(300);
+      syncUI();
+    }
+
+    function fillAll() {
+      let added = 0;
+      while (added < 200) {
+        const slot = findNextPlacementSlot(state.placedBlocks);
+        if (!slot) break;
+        const idx = state.placedBlocks.length;
+        state.placedBlocks.push(slot);
+        state.dropProgress[idx] = 0;
+        state.bounceProgress[idx] = 0;
+        added++;
+      }
+      if (added > 0) {
+        playSound(720);
+        syncUI();
+      } else {
+        playSound(240, 'sine', '16n');
+      }
+    }
+
+    function dismissRotateBanner() {
+      pendingRotation = null;
+      document.getElementById('rotate-lock-banner').classList.add('hidden');
+    }
+
+    // 執行平滑 3D 翻轉動畫（約 380ms），讓學生親眼看見積木如何轉動並更新主盒子
+    function rotateAction(axisType) {
+      if (singleBlockAnim.onComplete) return; // 避免連點動畫重疊
+
+      // 重設自由視角回到清晰標準觀察角
+      singleBlockAnim.userYaw = -0.58;
+      singleBlockAnim.userPitch = 0.42;
+
+      playSound(440, 'sine', '16n');
+
+      if (axisType === 'horizontal') {
+        // 水平轉 90°：繞垂直 Y 軸旋轉，交換 X (長) 與 Y (闊)
+        singleBlockAnim.targetRotY = Math.PI / 2;
+        singleBlockAnim.onComplete = () => {
+          const temp = state.curBlock.x;
+          state.curBlock.x = state.curBlock.y;
+          state.curBlock.y = temp;
+          finishRotationUpdate();
+        };
+      } else if (axisType === 'forward') {
+        // 向前翻倒 / 躺平：繞水平 Z 軸翻倒，交換 X (長) 與 Z (高)
+        singleBlockAnim.targetRotZ = Math.PI / 2;
+        singleBlockAnim.onComplete = () => {
+          const temp = state.curBlock.x;
+          state.curBlock.x = state.curBlock.z;
+          state.curBlock.z = temp;
+          finishRotationUpdate();
+        };
+      } else if (axisType === 'sideways') {
+        // 向側翻轉：繞水平 X 軸翻轉，交換 Y (闊) 與 Z (高)
+        singleBlockAnim.targetRotX = Math.PI / 2;
+        singleBlockAnim.onComplete = () => {
+          const temp = state.curBlock.y;
+          state.curBlock.y = state.curBlock.z;
+          state.curBlock.z = temp;
+          finishRotationUpdate();
+        };
+      }
+    }
+
+    // 針對課本第4題快速切換「擺法一 (5×6×7)」與「擺法二 (7×6×5)」
+    function setSpecificOrientation(tx, ty, tz) {
+      if (state.curBlock.x.val === tx && state.curBlock.y.val === ty && state.curBlock.z.val === tz) {
+        return;
+      }
+      // 播放向前翻倒動畫並直接設定目標姿勢
+      singleBlockAnim.userYaw = -0.58;
+      singleBlockAnim.userPitch = 0.42;
+      singleBlockAnim.targetRotZ = Math.PI / 2;
+      playSound(480, 'sine', '16n');
+      singleBlockAnim.onComplete = () => {
+        const pool = [
+          { val: 5, id: 'A' },
+          { val: 6, id: 'B' },
+          { val: 7, id: 'C' }
+        ];
+        const pick = (v) => {
+          const idx = pool.findIndex(item => item.val === v);
+          return pool.splice(idx, 1)[0];
+        };
+        state.curBlock = {
+          x: pick(tx),
+          y: pick(ty),
+          z: pick(tz)
+        };
+        finishRotationUpdate();
+      };
+    }
+
+    function finishRotationUpdate() {
+      singleBlockAnim.rotX = 0;
+      singleBlockAnim.rotY = 0;
+      singleBlockAnim.rotZ = 0;
+      singleBlockAnim.targetRotX = 0;
+      singleBlockAnim.targetRotY = 0;
+      singleBlockAnim.targetRotZ = 0;
+      singleBlockAnim.onComplete = null;
+
+      // 方向選定後保持當前空盒（或已清空狀態），等待學生拖放或點擊放入
+      playSound(660);
+      syncUI();
+    }
+
+    // ==================== 4. 剩餘空隙與遮罩控制 ====================
+    function toggleShowGaps() {
+      state.showGaps = !state.showGaps;
+      updateGapButtonUI();
+      playSound(state.showGaps ? 620 : 420, '32n');
+    }
+
+    function updateGapButtonUI() {
+      const btn = document.getElementById('btn-toggle-gaps');
+      const txt = document.getElementById('gap-btn-text');
+      const icon = document.getElementById('gap-eye-icon');
+      if (state.showGaps) {
+        btn.className = 'px-3 py-1.5 rounded-xl border-2 border-amber-500 bg-amber-400 text-amber-950 font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition active:scale-95';
+        txt.textContent = '顯示剩餘空隙：開';
+        icon.textContent = '👀';
+      } else {
+        btn.className = 'px-3 py-1.5 rounded-xl border-2 border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition active:scale-95';
+        txt.textContent = '顯示剩餘空隙：關';
+        icon.textContent = '👁️';
+      }
+    }
+
+    function onAlphaChange(val) {
+      state.alphaPct = parseInt(val, 10);
+      document.getElementById('alpha-val').textContent = `${state.alphaPct}%`;
+    }
+
+    function toggleMask() {
+      isMasked = !isMasked;
+      const btn = document.getElementById('btn-mask');
+      btn.textContent = isMasked ? '👁️ 顯示答案' : '🙈 遮蓋答案';
+      btn.className = isMasked
+        ? 'px-3 py-1.5 rounded-xl text-xs sm:text-sm font-black bg-emerald-500 hover:bg-emerald-600 text-white border border-emerald-600 shadow-sm transition active:scale-95'
+        : 'px-3 py-1.5 rounded-xl text-xs sm:text-sm font-black bg-amber-400 hover:bg-amber-500 text-slate-900 border border-amber-500 shadow-sm transition active:scale-95';
+      applyMaskVisuals();
+    }
+
+    function applyMaskVisuals() {
+      document.querySelectorAll('.ans-mask').forEach(el => {
+        if (isMasked) {
+          el.classList.add('blur-md', 'bg-slate-300/60', 'rounded', 'px-1');
+        } else {
+          el.classList.remove('blur-md', 'bg-slate-300/60', 'rounded', 'px-1');
+        }
+      });
+    }
+
+    // ==================== 5. 同步 UI 讀數、顏色圖例與算式 ====================
+    function syncUI() {
+      const { box, curBlock, placedBlocks, presetKey } = state;
+      const counts = calcPackingCounts();
+      const placedCount = placedBlocks.length;
+
+      // 偵測盒內是否包含多種擺放方向
+      const hasMixedOrientations = placedBlocks.some((b, _, arr) =>
+        b.dx !== arr[0].dx || b.dy !== arr[0].dy || b.dz !== arr[0].dz
+      );
+
+      // HUD 計數器
+      document.getElementById('hud-count').textContent = placedCount;
+      document.getElementById('hud-max').textContent = hasMixedOrientations
+        ? `${placedCount}（混合擺放）`
+        : `${counts.total}`;
+
+      // 空間利用結果精簡徽章
+      const fitPill = document.getElementById('fit-status-pill');
+      const totalUsedVol = placedBlocks.reduce((acc, b) => acc + b.dx * b.dy * b.dz, 0);
+      const boxVol = box.l * box.w * box.h;
+      if (totalUsedVol === boxVol || (!hasMixedOrientations && counts.isExact)) {
+        fitPill.textContent = '✨ 盡用空間（零空隙）';
+        fitPill.className = 'px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-800 border border-emerald-300 font-black text-xs hidden sm:inline-block';
+      } else if (hasMixedOrientations) {
+        fitPill.textContent = `🧩 混合轉向填補（已用 ${totalUsedVol}/${boxVol} cm³）`;
+        fitPill.className = 'px-2.5 py-1 rounded-xl bg-indigo-100 text-indigo-800 border border-indigo-300 font-black text-xs hidden sm:inline-block';
+      } else {
+        fitPill.textContent = '⚠️ 單一方向不能盡用空間';
+        fitPill.className = 'px-2.5 py-1 rounded-xl bg-rose-100 text-rose-800 border border-rose-300 font-black text-xs hidden sm:inline-block';
+      }
+
+      // 更新三色面圖例（藍面、綠面、橙面對應數值）
+      const mapById = {};
+      [curBlock.x, curBlock.y, curBlock.z].forEach(item => {
+        mapById[item.id] = item.val;
+      });
+      document.getElementById('face-color-legend').innerHTML = `
+        <span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 border border-blue-300">藍面：${mapById.A}cm</span>
+        <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">綠面：${mapById.B}cm</span>
+        <span class="px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 border border-orange-300">橙面：${mapById.C}cm</span>
+      `;
+
+      // 課本第4題專屬擺法按鈕高亮
+      if (presetKey === 'p4') {
+        const isM1 = curBlock.x.val === 5 && curBlock.y.val === 6 && curBlock.z.val === 7;
+        const isM2 = curBlock.x.val === 7 && curBlock.y.val === 6 && curBlock.z.val === 5;
+        document.getElementById('btn-method-1').className = isM1
+          ? 'px-2.5 py-1.5 rounded-xl border-2 border-indigo-600 bg-indigo-600 text-white font-black text-xs text-center shadow-sm transition'
+          : 'px-2.5 py-1.5 rounded-xl border-2 border-indigo-300 bg-white hover:bg-indigo-50 text-indigo-950 font-black text-xs text-center transition';
+        document.getElementById('btn-method-2').className = isM2
+          ? 'px-2.5 py-1.5 rounded-xl border-2 border-emerald-600 bg-emerald-600 text-white font-black text-xs text-center shadow-sm transition'
+          : 'px-2.5 py-1.5 rounded-xl border-2 border-emerald-400 bg-white hover:bg-emerald-50 text-emerald-950 font-black text-xs text-center transition';
+      }
+
+      // 即時擺法方向讀數條
+      document.getElementById('lbl-cur-bl').textContent = `${curBlock.x.val} cm`;
+      document.getElementById('lbl-cur-bw').textContent = `${curBlock.y.val} cm`;
+      document.getElementById('lbl-cur-bh').textContent = `${curBlock.z.val} cm`;
+
+      // 盒子尺寸標籤
+      document.getElementById('box-dim-tag').textContent = `盒子：${box.l} × ${box.w} × ${box.h} cm`;
+
+      // 課本計算步驟算式
+      document.getElementById('calc-eq-l').textContent = `${box.l} ÷ ${curBlock.x.val} =`;
+      document.getElementById('calc-ans-l').textContent = `${counts.nx} 塊`;
+      const remLEl = document.getElementById('calc-rem-l');
+      if (counts.remL > 0) {
+        remLEl.textContent = `餘 ${counts.remL} cm`;
+        remLEl.classList.remove('hidden');
+      } else {
+        remLEl.classList.add('hidden');
+      }
+
+      document.getElementById('calc-eq-w').textContent = `${box.w} ÷ ${curBlock.y.val} =`;
+      document.getElementById('calc-ans-w').textContent = `${counts.ny} 行`;
+      const remWEl = document.getElementById('calc-rem-w');
+      if (counts.remW > 0) {
+        remWEl.textContent = `餘 ${counts.remW} cm`;
+        remWEl.classList.remove('hidden');
+      } else {
+        remWEl.classList.add('hidden');
+      }
+
+      document.getElementById('calc-eq-h').textContent = `${box.h} ÷ ${curBlock.z.val} =`;
+      document.getElementById('calc-ans-h').textContent = `${counts.nz} 層`;
+      const remHEl = document.getElementById('calc-rem-h');
+      if (counts.remH > 0) {
+        remHEl.textContent = `餘 ${counts.remH} cm`;
+        remHEl.classList.remove('hidden');
+      } else {
+        remHEl.classList.add('hidden');
+      }
+
+      document.getElementById('calc-eq-total').textContent = `${counts.nx} × ${counts.ny} × ${counts.nz} = `;
+      document.getElementById('calc-ans-total').textContent = `${counts.total} 塊`;
+
+      applyMaskVisuals();
+    }
+
+    // ==================== 6. 單粒積木 3D 旋轉舞台渲染與滑鼠/觸控 Drag & Drop ====================
+    const singleCanvas = document.getElementById('single-block-canvas');
+    const sCtx = singleCanvas.getContext('2d');
+    const ghostCanvas = document.getElementById('drag-ghost-canvas');
+    const gCtx = ghostCanvas.getContext('2d');
+    let sW = 240, sH = 160;
+    let lastSingleScreenCenter = { x: 120, y: 80, hitRadius: 65 };
+
+    function resizeSingleCanvas() {
+      const wrap = document.getElementById('single-canvas-wrap');
+      if (!wrap) return;
+      const rect = wrap.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      sW = Math.max(140, rect.width);
+      sH = Math.max(120, rect.height);
+      singleCanvas.width = sW * dpr;
+      singleCanvas.height = sH * dpr;
+      sCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      ghostCanvas.width = window.innerWidth * dpr;
+      ghostCanvas.height = window.innerHeight * dpr;
+      gCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function setupSingleBlockDrag() {
+      let mode = null; // 'drag-to-box' | 'orbit-view'
+      let lastX = 0, lastY = 0;
+
+      singleCanvas.addEventListener('pointerdown', (e) => {
+        singleCanvas.setPointerCapture(e.pointerId);
+        const rect = singleCanvas.getBoundingClientRect();
+        const localX = e.clientX - rect.left;
+        const localY = e.clientY - rect.top;
+        const dist = Math.hypot(localX - lastSingleScreenCenter.x, localY - lastSingleScreenCenter.y);
+
+        // 按在積木本體上（或直接拖曳）啟動「Drag & Drop 拖放積木進盒子」模式；
+        // 按在角落空白處則自由轉動視角觀察各面
+        if (dist <= lastSingleScreenCenter.hitRadius * 1.15) {
+          mode = 'drag-to-box';
+          dragState.active = true;
+          dragState.pointerId = e.pointerId;
+          dragState.clientX = e.clientX;
+          dragState.clientY = e.clientY;
+          updateDragHoverBox(e.clientX, e.clientY);
+          playSound(480, 'sine', '32n');
+        } else {
+          mode = 'orbit-view';
+          lastX = e.clientX;
+          lastY = e.clientY;
+        }
+      });
+
+      singleCanvas.addEventListener('pointermove', (e) => {
+        if (mode === 'drag-to-box' && dragState.active) {
+          dragState.clientX = e.clientX;
+          dragState.clientY = e.clientY;
+          updateDragHoverBox(e.clientX, e.clientY);
+        } else if (mode === 'orbit-view') {
+          const dx = e.clientX - lastX;
+          const dy = e.clientY - lastY;
+          lastX = e.clientX;
+          lastY = e.clientY;
+          singleBlockAnim.userYaw += dx * 0.015;
+          singleBlockAnim.userPitch = Math.max(-1.1, Math.min(1.1, singleBlockAnim.userPitch + dy * 0.015));
+        }
+      });
+
+      const endPointer = (e) => {
+        if (mode === 'drag-to-box' && dragState.active) {
+          if (dragState.isOverBox && dragState.targetSlot) {
+            // 放開手指：積木吸附到下一個合法網格空位（支援不同方向填補空隙）並觸發重力下落動畫！
+            const idx = state.placedBlocks.length;
+            state.placedBlocks.push(dragState.targetSlot);
+            state.dropProgress[idx] = 0;
+            state.bounceProgress[idx] = 0;
+            const counts = calcPackingCounts();
+            playSound(560 + Math.min(260, (state.placedBlocks.length / Math.max(1, counts.total)) * 240), 'triangle', '16n');
+            syncUI();
+          } else {
+            playSound(300, 'sine', '32n');
+          }
+          dragState.active = false;
+          dragState.isOverBox = false;
+          dragState.targetSlot = null;
+        }
+        mode = null;
+        try { singleCanvas.releasePointerCapture(e.pointerId); } catch (err) {}
+      };
+
+      singleCanvas.addEventListener('pointerup', endPointer);
+      singleCanvas.addEventListener('pointercancel', endPointer);
+    }
+
+    // 偵測手指／滑鼠是否拖進上方大盒子區域，並尋找下一個合法空間空位（支援混合方向填補剩餘空隙）
+    function updateDragHoverBox(clientX, clientY) {
+      const mainRect = mainCanvas.getBoundingClientRect();
+      const inside =
+        clientX >= mainRect.left - 16 &&
+        clientX <= mainRect.right + 16 &&
+        clientY >= mainRect.top - 16 &&
+        clientY <= mainRect.bottom + 16;
+
+      if (inside) {
+        const nextSlot = findNextPlacementSlot(state.placedBlocks);
+        if (nextSlot) {
+          dragState.isOverBox = true;
+          dragState.targetSlot = nextSlot;
+          return;
+        }
+      }
+      dragState.isOverBox = false;
+      dragState.targetSlot = null;
+    }
+
+    // 繪製跟隨手指移動的「3D 半透明彩色跟手積木」（同步當前朝向的三色面與尺寸）
+    function renderDragGhost() {
+      gCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      if (!dragState.active) return;
+
+      const { curBlock } = state;
+      const { clientX, clientY, isOverBox } = dragState;
+
+      const maxVal = Math.max(curBlock.x.val, curBlock.y.val, curBlock.z.val);
+      const scale = 54 / maxVal;
+      const dx = curBlock.x.val * scale;
+      const dz = curBlock.y.val * scale;
+      const dy = curBlock.z.val * scale;
+      const isoCos = 0.56;
+      const isoSin = 0.34;
+
+      const styleX = FACE_STYLES[curBlock.x.id];
+      const styleY = FACE_STYLES[curBlock.y.id];
+      const styleZ = FACE_STYLES[curBlock.z.id];
+
+      const boxW = dx + dz * isoCos;
+      const boxH = dy + dz * isoSin;
+      const origin = {
+        x: clientX - boxW / 2,
+        y: clientY + boxH / 2 - 12
+      };
+
+      gCtx.save();
+      // 拖曳陰影光環
+      gCtx.shadowColor = isOverBox ? 'rgba(13, 148, 136, 0.45)' : 'rgba(15, 23, 42, 0.28)';
+      gCtx.shadowBlur = 16;
+      gCtx.shadowOffsetY = 8;
+
+      drawIsoBlockOnContext(
+        gCtx,
+        origin,
+        0, 0, 0,
+        dx, dy, dz,
+        isoCos, isoSin,
+        { front: styleX.main, side: styleY.main, top: styleZ.light },
+        0.88,
+        '#0f172a',
+        1.8
+      );
+      gCtx.restore();
+
+      // 顯示當前朝向尺寸標籤徽章
+      gCtx.save();
+      const badgeText = isOverBox
+        ? `✨ 放開即可吸附入盒 (${curBlock.x.val}×${curBlock.y.val}×${curBlock.z.val})`
+        : `拖進大盒子 (${curBlock.x.val}×${curBlock.y.val}×${curBlock.z.val})`;
+      gCtx.font = '900 12px "Noto Sans TC", sans-serif';
+      const tw = gCtx.measureText(badgeText).width + 20;
+      const bx = clientX - tw / 2;
+      const by = clientY + boxH / 2 + 2;
+
+      gCtx.fillStyle = isOverBox ? '#0d9488' : '#334155';
+      gCtx.beginPath();
+      gCtx.roundRect(bx, by, tw, 24, 12);
+      gCtx.fill();
+
+      gCtx.fillStyle = '#ffffff';
+      gCtx.textAlign = 'center';
+      gCtx.fillText(badgeText, clientX, by + 16);
+      gCtx.restore();
+    }
+
+    // 3D 向量旋轉與渲染單粒彩色積木（支援平滑翻轉動畫 + 邊長數字標註）
+    function renderSingleBlockStage() {
+      sCtx.clearRect(0, 0, sW, sH);
+
+      // 繪製桌面微妙透視網格線，增強空間擺放感
+      sCtx.save();
+      sCtx.strokeStyle = '#e2e8f0';
+      sCtx.lineWidth = 1;
+      sCtx.beginPath();
+      sCtx.moveTo(16, sH - 22);
+      sCtx.lineTo(sW - 16, sH - 22);
+      sCtx.stroke();
+      sCtx.restore();
+
+      const { curBlock } = state;
+      const maxVal = Math.max(curBlock.x.val, curBlock.y.val, curBlock.z.val);
+      const unitScale = Math.min(sW, sH) * 0.44 / maxVal;
+
+      lastSingleScreenCenter = {
+        x: sW / 2,
+        y: sH / 2 - 4,
+        hitRadius: Math.min(sW, sH) * 0.36
+      };
+
+      // 物理半邊長（3D 空間中：X = 左右長, Y = 上下高, Z = 前後闊）
+      const hx = (curBlock.x.val * unitScale) / 2;
+      const hy = (curBlock.z.val * unitScale) / 2;
+      const hz = (curBlock.y.val * unitScale) / 2;
+
+      const styleX = FACE_STYLES[curBlock.x.id]; // 前/後面顏色（沿盒長）
+      const styleY = FACE_STYLES[curBlock.y.id]; // 左/右面顏色（沿盒闊）
+      const styleZ = FACE_STYLES[curBlock.z.id]; // 頂/底面顏色（沿盒高）
+
+      // 8 個頂點
+      const rawVerts = [
+        { x: -hx, y: -hy, z: -hz }, // 0
+        { x:  hx, y: -hy, z: -hz }, // 1
+        { x:  hx, y:  hy, z: -hz }, // 2
+        { x: -hx, y:  hy, z: -hz }, // 3
+        { x: -hx, y: -hy, z:  hz }, // 4
+        { x:  hx, y: -hy, z:  hz }, // 5
+        { x:  hx, y:  hy, z:  hz }, // 6
+        { x: -hx, y:  hy, z:  hz }  // 7
+      ];
+
+      // 旋轉矩陣函數
+      const rotatePt = (pt) => {
+        let { x, y, z } = pt;
+        // 1. 動畫翻轉角 (rotX, rotY, rotZ)
+        if (singleBlockAnim.rotZ !== 0) {
+          const c = Math.cos(singleBlockAnim.rotZ), s = Math.sin(singleBlockAnim.rotZ);
+          const nx = x * c - y * s, ny = x * s + y * c;
+          x = nx; y = ny;
+        }
+        if (singleBlockAnim.rotX !== 0) {
+          const c = Math.cos(singleBlockAnim.rotX), s = Math.sin(singleBlockAnim.rotX);
+          const ny = y * c - z * s, nz = y * s + z * c;
+          y = ny; z = nz;
+        }
+        if (singleBlockAnim.rotY !== 0) {
+          const c = Math.cos(singleBlockAnim.rotY), s = Math.sin(singleBlockAnim.rotY);
+          const nx = x * c + z * s, nz = -x * s + z * c;
+          x = nx; z = nz;
+        }
+
+        // 2. 攝影機觀察視角 (userYaw, userPitch)
+        const cy = Math.cos(singleBlockAnim.userYaw), sy = Math.sin(singleBlockAnim.userYaw);
+        const x1 = x * cy + z * sy;
+        const z1 = -x * sy + z * cy;
+
+        const cp = Math.cos(singleBlockAnim.userPitch), sp = Math.sin(singleBlockAnim.userPitch);
+        const y2 = y * cp - z1 * sp;
+        const z2 = y * sp + z1 * cp;
+
+        return {
+          sx: sW / 2 + x1,
+          sy: sH / 2 - 4 - y2,
+          depth: z2
+        };
+      };
+
+      const projVerts = rawVerts.map(rotatePt);
+
+      // 6 個面定義（依平均 depth 畫家演算法排序）
+      const faces = [
+        { idx: [4, 5, 6, 7], fill: styleX.main, label: `${curBlock.x.val}cm` },  // 前面（沿盒長）
+        { idx: [1, 0, 3, 2], fill: styleX.dark, label: `${curBlock.x.val}cm` },  // 後面（沿盒長）
+        { idx: [5, 1, 2, 6], fill: styleY.main, label: `${curBlock.y.val}cm` },  // 右面（沿盒闊）
+        { idx: [0, 4, 7, 3], fill: styleY.dark, label: `${curBlock.y.val}cm` },  // 左面（沿盒闊）
+        { idx: [7, 6, 2, 3], fill: styleZ.light, label: `${curBlock.z.val}cm` }, // 頂面（沿盒高）
+        { idx: [0, 1, 5, 4], fill: styleZ.dark, label: `${curBlock.z.val}cm` }   // 底面（沿盒高）
+      ];
+
+      faces.forEach(f => {
+        f.avgDepth = f.idx.reduce((acc, i) => acc + projVerts[i].depth, 0) / 4;
+      });
+      faces.sort((a, b) => a.avgDepth - b.avgDepth);
+
+      // 當正在拖曳出積木時，工作台原位顯示淡化虛線輪廓
+      sCtx.save();
+      if (dragState.active) sCtx.globalAlpha = 0.28;
+
+      const visibleFaces = faces.slice(3);
+      visibleFaces.forEach(f => {
+        const pts = f.idx.map(i => projVerts[i]);
+        sCtx.save();
+        sCtx.beginPath();
+        sCtx.moveTo(pts[0].sx, pts[0].sy);
+        pts.slice(1).forEach(p => sCtx.lineTo(p.sx, p.sy));
+        sCtx.closePath();
+        sCtx.fillStyle = f.fill;
+        sCtx.fill();
+        sCtx.strokeStyle = '#1e293b';
+        sCtx.lineWidth = 2;
+        sCtx.lineJoin = 'round';
+        sCtx.stroke();
+        sCtx.restore();
+      });
+
+      // ★ 精準將尺寸數字標註在三條外稜線（邊長）旁邊，而非貼在面的正中間 ★
+      const drawEdgeDimBadge = (pA, pB, offsetX, offsetY, text, colorHex) => {
+        const mx = (pA.sx + pB.sx) / 2 + offsetX;
+        const my = (pA.sy + pB.sy) / 2 + offsetY;
+        sCtx.save();
+        // 引導指示線連向稜線中點
+        sCtx.strokeStyle = colorHex;
+        sCtx.lineWidth = 1.6;
+        sCtx.beginPath();
+        sCtx.moveTo((pA.sx + pB.sx) / 2, (pA.sy + pB.sy) / 2);
+        sCtx.lineTo(mx, my);
+        sCtx.stroke();
+
+        sCtx.fillStyle = 'rgba(255,255,255,0.96)';
+        sCtx.strokeStyle = colorHex;
+        sCtx.lineWidth = 1.8;
+        sCtx.beginPath();
+        sCtx.roundRect(mx - 20, my - 9, 40, 18, 6);
+        sCtx.fill();
+        sCtx.stroke();
+
+        sCtx.fillStyle = '#0f172a';
+        sCtx.font = '900 11px "JetBrains Mono", monospace';
+        sCtx.textAlign = 'center';
+        sCtx.fillText(text, mx, my + 4);
+        sCtx.restore();
+      };
+
+      // 找出螢幕最下方、最右方的外部稜線來標註長、闊、高邊長
+      // 1) 沿盒長邊（底前稜：頂點 4 -> 5，或根據旋轉後最靠下方的 X 方向稜）
+      const xEdges = [[4, 5], [0, 1], [7, 6], [3, 2]].sort(
+        (a, b) => (projVerts[b[0]].sy + projVerts[b[1]].sy) - (projVerts[a[0]].sy + projVerts[a[1]].sy)
+      );
+      const bestXEdge = xEdges[0];
+      drawEdgeDimBadge(projVerts[bestXEdge[0]], projVerts[bestXEdge[1]], -10, 16, `${curBlock.x.val}cm`, styleX.dark);
+
+      // 2) 沿盒闊邊（底右稜：頂點 5 -> 1，或最靠右下方的 Z 方向稜）
+      const zEdges = [[5, 1], [4, 0], [6, 2], [7, 3]].sort(
+        (a, b) => ((projVerts[b[0]].sx + projVerts[b[0]].sy) + (projVerts[b[1]].sx + projVerts[b[1]].sy)) -
+                  ((projVerts[a[0]].sx + projVerts[a[0]].sy) + (projVerts[a[1]].sx + projVerts[a[1]].sy))
+      );
+      const bestZEdge = zEdges[0];
+      drawEdgeDimBadge(projVerts[bestZEdge[0]], projVerts[bestZEdge[1]], 22, 12, `${curBlock.y.val}cm`, styleY.dark);
+
+      // 3) 沿盒高邊（最右側垂直稜：頂點 1 -> 2 或 5 -> 6）
+      const yEdges = [[1, 2], [5, 6], [0, 3], [4, 7]].sort(
+        (a, b) => (projVerts[b[0]].sx + projVerts[b[1]].sx) - (projVerts[a[0]].sx + projVerts[a[1]].sx)
+      );
+      const bestYEdge = yEdges[0];
+      drawEdgeDimBadge(projVerts[bestYEdge[0]], projVerts[bestYEdge[1]], 26, 0, `${curBlock.z.val}cm`, styleZ.dark);
+
+      sCtx.restore();
+    }
+
+    // ==================== 7. 主盒子 3D 等軸舞台渲染（三色面同步 + Ghost Preview 落點吸附） ====================
+    const mainCanvas = document.getElementById('packing-canvas');
+    const ctx = mainCanvas.getContext('2d');
+    let mW = 640, mH = 420;
+
+    function resizeMainCanvas() {
+      const wrap = document.getElementById('main-canvas-wrap');
+      if (!wrap) return;
+      const rect = wrap.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      mW = Math.max(280, rect.width);
+      mH = Math.max(260, rect.height);
+      mainCanvas.width = mW * dpr;
+      mainCanvas.height = mH * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function drawIsoBlockOnContext(targetCtx, origin, x0, y0, z0, dx, dy, dz, isoCos, isoSin, colors, alpha = 1, stroke = '#1e293b', lw = 1.3, dashed = false) {
+      if (alpha <= 0.01) return;
+      targetCtx.save();
+      targetCtx.globalAlpha = alpha;
+      if (dashed) targetCtx.setLineDash([5, 4]);
+      const p = (x, y, z) => ({
+        x: origin.x + x + z * isoCos,
+        y: origin.y - y - z * isoSin
+      });
+
+      const v000 = p(x0, y0, z0);
+      const v100 = p(x0 + dx, y0, z0);
+      const v110 = p(x0 + dx, y0 + dy, z0);
+      const v010 = p(x0, y0 + dy, z0);
+      const v101 = p(x0 + dx, y0, z0 + dz);
+      const v111 = p(x0 + dx, y0 + dy, z0 + dz);
+      const v011 = p(x0, y0 + dy, z0 + dz);
+
+      const face = (pts, fill) => {
+        targetCtx.beginPath();
+        targetCtx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) targetCtx.lineTo(pts[i].x, pts[i].y);
+        targetCtx.closePath();
+        targetCtx.fillStyle = fill;
+        targetCtx.fill();
+        if (stroke) {
+          targetCtx.strokeStyle = stroke;
+          targetCtx.lineWidth = lw;
+          targetCtx.lineJoin = 'round';
+          targetCtx.stroke();
+        }
+      };
+
+      face([v000, v100, v110, v010], colors.front);
+      face([v100, v101, v111, v110], colors.side);
+      face([v010, v110, v111, v011], colors.top);
+      targetCtx.restore();
+    }
+
+    function drawIsoBlock(origin, x0, y0, z0, dx, dy, dz, isoCos, isoSin, colors, alpha = 1, stroke = '#1e293b', lw = 1.3, dashed = false) {
+      drawIsoBlockOnContext(ctx, origin, x0, y0, z0, dx, dy, dz, isoCos, isoSin, colors, alpha, stroke, lw, dashed);
+    }
+
+    function renderMainBoxStage() {
+      ctx.clearRect(0, 0, mW, mH);
+
+      const { box, curBlock, placedBlocks, dropProgress, bounceProgress, showGaps, alphaPct, presetKey } = state;
+      const counts = calcPackingCounts();
+
+      // 預留充足四周安全邊距，確保盒外膠囊標籤絕不被裁切
+      const padLeft = 64;
+      const padRight = 104;
+      const padTop = 46;
+      const padBottom = showGaps && counts.remL > 0 ? 64 : 46;
+      const availW = Math.max(160, mW - padLeft - padRight);
+      const availH = Math.max(160, mH - padTop - padBottom);
+
+      const isoCos = 0.56;
+      const isoSin = 0.34;
+      const rawW = box.l + box.w * isoCos;
+      const rawH = box.h + box.w * isoSin;
+      const scale = Math.min(availW / rawW, availH / rawH);
+
+      const L = box.l * scale;
+      const W = box.w * scale;
+      const H = box.h * scale;
+
+      const boxScreenW = L + W * isoCos;
+      const boxScreenH = H + W * isoSin;
+      const origin = {
+        x: padLeft + (availW - boxScreenW) / 2,
+        y: padTop + (availH + boxScreenH) / 2
+      };
+
+      const proj = (x, y, z) => ({
+        x: origin.x + x + z * isoCos,
+        y: origin.y - y - z * isoSin
+      });
+
+      const boxColors = presetKey === 'p3'
+        ? { floor: '#fef3c7', backWall: '#fde68a', frontGlass: '#f59e0b', sideGlass: '#d97706', edge: '#78350f' }
+        : { floor: '#ecfccb', backWall: '#d9f99d', frontGlass: '#84cc16', sideGlass: '#65a30d', edge: '#14532d' };
+
+      const b000 = proj(0, 0, 0);
+      const b100 = proj(L, 0, 0);
+      const b101 = proj(L, 0, W);
+      const b001 = proj(0, 0, W);
+      const b010 = proj(0, H, 0);
+      const b110 = proj(L, H, 0);
+      const b111 = proj(L, H, W);
+      const b011 = proj(0, H, W);
+
+      // 1. 繪製外盒底面與後方兩面內壁
+      ctx.save();
+      ctx.fillStyle = boxColors.floor;
+      ctx.beginPath();
+      ctx.moveTo(b000.x, b000.y); ctx.lineTo(b100.x, b100.y); ctx.lineTo(b101.x, b101.y); ctx.lineTo(b001.x, b001.y);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = boxColors.backWall;
+      ctx.globalAlpha = 0.65;
+      ctx.beginPath();
+      ctx.moveTo(b001.x, b001.y); ctx.lineTo(b101.x, b101.y); ctx.lineTo(b111.x, b111.y); ctx.lineTo(b011.x, b011.y);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(b000.x, b000.y); ctx.lineTo(b001.x, b001.y); ctx.lineTo(b011.x, b011.y); ctx.lineTo(b010.x, b010.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // 2. 若開啟「顯示剩餘空隙」，在底面繪製乾淨的淡黃色斜線地墊
+      const usedL = Math.min(L, counts.nx * curBlock.x.val * scale);
+      const usedW = Math.min(W, counts.ny * curBlock.y.val * scale);
+      const usedH = Math.min(H, counts.nz * curBlock.z.val * scale);
+
+      if (showGaps && counts.total > 0) {
+        if (counts.remL > 0) {
+          drawDashedFloorPad(proj, usedL, 0, L, W);
+        }
+        if (counts.remW > 0) {
+          drawDashedFloorPad(proj, 0, usedW, usedL, W);
+        }
+      }
+
+      // 3. ★ 支援混合方向擺放：依畫家演算法（深度由後至前、由下至上、由左至右）排序渲染每塊獨立積木！ ★
+      const renderList = placedBlocks.map((b, idx) => ({
+        ...b,
+        seq: idx,
+        isGhost: false
+      }));
+
+      // 加入拖曳預覽目標位置（Ghost Preview）
+      if (dragState.active && dragState.isOverBox && dragState.targetSlot) {
+        renderList.push({
+          ...dragState.targetSlot,
+          seq: placedBlocks.length,
+          isGhost: true
+        });
+      }
+      // 等軸投影畫家演算法正確拓撲排序：
+      // 視線方向由左前上方望向右後下方，因此先畫「後方 (y大) ➔ 左方 (x小) ➔ 下方 (z小)」，確保不同高度積木並排時遮擋關係 100% 正確！
+      renderList.sort((a, b) => {
+        if (Math.abs(a.y - b.y) > 1e-4) return b.y - a.y;
+        if (Math.abs(a.x - b.x) > 1e-4) return a.x - b.x;
+        return a.z - b.z;
+      });
+
+      const maxPlacedZ = placedBlocks.reduce((m, b) => Math.max(m, b.z), 0);
+
+      for (const item of renderList) {
+        const sX = FACE_STYLES[item.idX];
+        const sY = FACE_STYLES[item.idY];
+        const sZ = FACE_STYLES[item.idZ];
+
+        const bx = item.x * scale;
+        const by = item.z * scale;
+        const bz = item.y * scale;
+        const bdx = item.dx * scale;
+        const bdy = item.dz * scale;
+        const bdz = item.dy * scale;
+
+        if (!item.isGhost) {
+          const seq = item.seq;
+          const prog = dropProgress[seq] !== undefined ? dropProgress[seq] : 1;
+          const bProg = bounceProgress[seq] !== undefined ? bounceProgress[seq] : 1;
+          const gravityEase = 1 - Math.pow(1 - prog, 2);
+          const dropOffset = (1 - gravityEase) * 65;
+          const bounceOffset = prog >= 1 && bProg < 1 ? Math.sin(bProg * Math.PI) * 5 : 0;
+
+          const isTop = item.z > 0 && Math.abs(item.z - maxPlacedZ) < 1e-4;
+          const blkAlpha = isTop ? Math.max(0.35, alphaPct / 100) : 0.96;
+
+          drawIsoBlock(
+            origin,
+            bx,
+            by + dropOffset + bounceOffset,
+            bz,
+            bdx,
+            bdy,
+            bdz,
+            isoCos,
+            isoSin,
+            { front: sX.main, side: sY.main, top: sZ.light },
+            blkAlpha,
+            '#1e293b',
+            1.3
+          );
+        } else {
+          // ★ 繪製吸附目標網格的閃爍虛線落點框（Ghost Preview）與向下落點箭頭 ★
+          const pulse = 0.48 + 0.25 * Math.sin(performance.now() / 160);
+          drawIsoBlock(
+            origin,
+            bx, by, bz,
+            bdx, bdy, bdz,
+            isoCos, isoSin,
+            { front: sX.light, side: sY.light, top: '#fef08a' },
+            pulse,
+            '#0d9488',
+            2.2,
+            true
+          );
+
+          const topCenter = proj(bx + bdx / 2, by + bdy, bz + bdz / 2);
+          const arrowBob = Math.sin(performance.now() / 140) * 5;
+          drawDropArrow(topCenter.x, topCenter.y - 14 + arrowBob);
+        }
+      }
+
+      // 4. 繪製外盒前面與側面半透明壁面及深色外輪廓
+      const glassAlpha = (alphaPct / 100) * 0.28;
+      ctx.save();
+      ctx.globalAlpha = glassAlpha;
+      ctx.fillStyle = boxColors.frontGlass;
+      ctx.beginPath();
+      ctx.moveTo(b000.x, b000.y); ctx.lineTo(b100.x, b100.y); ctx.lineTo(b110.x, b110.y); ctx.lineTo(b010.x, b010.y);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = boxColors.sideGlass;
+      ctx.beginPath();
+      ctx.moveTo(b100.x, b100.y); ctx.lineTo(b101.x, b101.y); ctx.lineTo(b111.x, b111.y); ctx.lineTo(b110.x, b110.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      ctx.strokeStyle = dragState.isOverBox ? '#0d9488' : boxColors.edge;
+      ctx.lineWidth = dragState.isOverBox ? 3 : 2.2;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(b000.x, b000.y); ctx.lineTo(b100.x, b100.y); ctx.lineTo(b110.x, b110.y); ctx.lineTo(b010.x, b010.y); ctx.closePath();
+      ctx.moveTo(b100.x, b100.y); ctx.lineTo(b101.x, b101.y); ctx.lineTo(b111.x, b111.y); ctx.lineTo(b110.x, b110.y);
+      ctx.moveTo(b010.x, b010.y); ctx.lineTo(b011.x, b011.y); ctx.lineTo(b111.x, b111.y);
+      ctx.stroke();
+      ctx.restore();
+
+      // 5. 若開啟「顯示剩餘空隙」，在盒外邊緣繪製乾淨無重疊的標尺與膠囊標籤
+      if (showGaps && counts.total > 0) {
+        // (a) 長剩標尺（位於前底邊右側下方）
+        if (counts.remL > 0) {
+          const g1 = proj(usedL, 0, 0);
+          const g2 = proj(L, 0, 0);
+          drawCleanBracketAndPill(g1.x, g1.y + 8, g2.x, g2.y + 8, `長剩 ${counts.remL} cm`, 'bottom');
+        }
+        // (b) 高剩標尺（位於左前側壁垂直線上）
+        if (counts.remH > 0) {
+          const h1 = proj(0, usedH, 0);
+          const h2 = proj(0, H, 0);
+          drawCleanVerticalRuler(h1.x - 10, h1.y, h2.y, `高剩 ${counts.remH} cm`);
+        }
+        // (c) 闊剩標尺（位於右下方斜邊後方）
+        if (counts.remW > 0) {
+          const w1 = proj(L, 0, usedW);
+          const w2 = proj(L, 0, W);
+          drawCleanSideGapPill((w1.x + w2.x) / 2 + 12, (w1.y + w2.y) / 2, `闊剩 ${counts.remW} cm`);
+        }
+      }
+
+      // 6. 外盒長、闊、高尺寸標示（始終在畫布安全區內）
+      ctx.save();
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2;
+      ctx.font = '900 13px "Noto Sans TC", sans-serif';
+
+      // 盒長（正下方）
+      ctx.textAlign = 'center';
+      const labelLY = showGaps && counts.remL > 0 ? b000.y + 46 : b000.y + 28;
+      ctx.fillText(`盒長 ${box.l} cm`, (b000.x + b100.x) / 2, labelLY);
+
+      // 盒闊（右下方斜邊）
+      ctx.textAlign = 'left';
+      ctx.fillText(`盒闊 ${box.w} cm`, (b100.x + b101.x) / 2 + 16, (b100.y + b101.y) / 2 + 24);
+
+      // 盒高（右後方垂直線）
+      const hx = Math.min(mW - 84, b101.x + 14);
+      ctx.beginPath();
+      ctx.moveTo(hx, b101.y); ctx.lineTo(hx, b111.y);
+      ctx.moveTo(hx - 4, b101.y); ctx.lineTo(hx + 4, b101.y);
+      ctx.moveTo(hx - 4, b111.y); ctx.lineTo(hx + 4, b111.y);
+      ctx.stroke();
+      ctx.fillText(`盒高 ${box.h} cm`, hx + 8, (b101.y + b111.y) / 2 + 5);
+      ctx.restore();
+    }
+
+    function drawDropArrow(x, y) {
+      ctx.save();
+      ctx.fillStyle = '#0d9488';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x - 6, y - 14);
+      ctx.lineTo(x + 6, y - 14);
+      ctx.lineTo(x + 6, y - 4);
+      ctx.lineTo(x + 12, y - 4);
+      ctx.lineTo(x, y + 8);
+      ctx.lineTo(x - 12, y - 4);
+      ctx.lineTo(x - 6, y - 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 繪製底面淡黃色斜線地墊（乾淨表示未佔用的地面面積）
+    function drawDashedFloorPad(proj, x1, z1, x2, z2) {
+      const p1 = proj(x1, 0.5, z1);
+      const p2 = proj(x2, 0.5, z1);
+      const p3 = proj(x2, 0.5, z2);
+      const p4 = proj(x1, 0.5, z2);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.lineTo(p3.x, p3.y); ctx.lineTo(p4.x, p4.y);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.42)';
+      ctx.fill();
+      ctx.strokeStyle = '#d97706';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 4]);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawCleanBracketAndPill(x1, y1, x2, y2, text) {
+      ctx.save();
+      ctx.strokeStyle = '#d97706';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1 - 3); ctx.lineTo(x1, y1 + 3);
+      ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      ctx.moveTo(x2, y2 - 3); ctx.lineTo(x2, y2 + 3);
+      ctx.stroke();
+
+      const cx = (x1 + x2) / 2;
+      const cy = y1 + 15;
+      const bw = 68, bh = 20;
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.roundRect(cx - bw / 2, cy - bh / 2, bw, bh, 6);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 11px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(text, cx, cy + 4);
+      ctx.restore();
+    }
+
+    function drawCleanVerticalRuler(x, yBot, yTop, text) {
+      ctx.save();
+      ctx.strokeStyle = '#d97706';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(x - 4, yBot); ctx.lineTo(x + 4, yBot);
+      ctx.moveTo(x, yBot); ctx.lineTo(x, yTop);
+      ctx.moveTo(x - 4, yTop); ctx.lineTo(x + 4, yTop);
+      ctx.stroke();
+
+      const bw = 66, bh = 20;
+      const bx = Math.max(4, x - bw - 6);
+      const by = (yBot + yTop) / 2 - bh / 2;
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, 6);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 11px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(text, bx + bw / 2, by + 14);
+      ctx.restore();
+    }
+
+    function drawCleanSideGapPill(x, y, text) {
+      ctx.save();
+      const bw = 68, bh = 20;
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.roundRect(x, y - bh / 2, bw, bh, 6);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 11px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(text, x + bw / 2, y + 4);
+      ctx.restore();
+    }
+
+    // ==================== 8. 主動畫迴圈 ====================
+    function animate() {
+      // 1. 單粒積木 90° 平滑翻轉動畫插值
+      let animRunning = false;
+      ['X', 'Y', 'Z'].forEach(axis => {
+        const cur = singleBlockAnim[`rot${axis}`];
+        const tar = singleBlockAnim[`targetRot${axis}`];
+        if (Math.abs(tar - cur) > 0.01) {
+          singleBlockAnim[`rot${axis}`] += (tar - cur) * 0.22;
+          animRunning = true;
+        } else if (tar !== 0) {
+          singleBlockAnim[`rot${axis}`] = tar;
+        }
+      });
+
+      if (!animRunning && singleBlockAnim.onComplete) {
+        singleBlockAnim.onComplete();
+      }
+
+      // 2. 主盒子積木重力下落與落地微幅碰撞彈跳動畫插值
+      for (let i = 0; i < state.dropProgress.length; i++) {
+        if (state.dropProgress[i] < 1) {
+          state.dropProgress[i] = Math.min(1, state.dropProgress[i] + 0.14);
+        } else if (state.bounceProgress[i] !== undefined && state.bounceProgress[i] < 1) {
+          state.bounceProgress[i] = Math.min(1, state.bounceProgress[i] + 0.16);
+        }
+      }
+
+      renderSingleBlockStage();
+      renderMainBoxStage();
+      renderDragGhost();
+      requestAnimationFrame(animate);
+    }
+
+    // ==================== 9. 啟動程式 ====================
+    window.addEventListener('resize', () => {
+      resizeSingleCanvas();
+      resizeMainCanvas();
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      resizeSingleCanvas();
+      resizeMainCanvas();
+      setupSingleBlockDrag();
+      selectPreset('p4');
+      requestAnimationFrame(animate);
+    });
+  </script>
+</body>
+</html>
